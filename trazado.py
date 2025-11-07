@@ -171,20 +171,62 @@ def steer(from_node, to_node, step_size_cm):
     return RRT_Node(new_x, new_y, parent=from_node)
 
 def check_collision(node, grid, cell_size_cm):
-    """Comprueba si un NODO (en cm) cae dentro de una celda de obstáculo."""
+    """
+    Comprueba si un NODO (en cm) o la LÍNEA desde su padre 
+    caen dentro de una celda de obstáculo.
+    """
     if node is None:
-        return True
-    idx_x, idx_y = get_grid_index((node.x, node.y), cell_size_cm)
+        return True # Es una colisión
+
+    end_node = node
+    start_node = node.parent
+
+    # Si no tiene padre (es el nodo raíz), solo revisa el punto
+    if start_node is None:
+        idx_x, idx_y = get_grid_index((end_node.x, end_node.y), cell_size_cm)
+        if not (0 <= idx_x < grid.shape[0] and 0 <= idx_y < grid.shape[1]):
+            return True # Fuera de los límites
+        return grid[idx_x][idx_y] == 1 # Choca con obstáculo
+
+    # --- ¡ESTA ES LA LÓGICA NUEVA! ---
+    # "Caminar" a lo largo de la línea desde el padre (start) hasta el hijo (end)
     
-    # Comprobar límites del grid
-    if not (0 <= idx_x < grid.shape[0] and 0 <= idx_y < grid.shape[1]):
-        return True # Colisión (fuera de los límites)
+    p1 = (start_node.x, start_node.y)
+    p2 = (end_node.x, end_node.y)
+    
+    # Calcular la distancia total del rayo
+    dist = euclidean_distance(p1, p2)
+    
+    # Definir una resolución de chequeo. 
+    # Revisaremos cada X cm a lo largo de la línea.
+    # Un valor más pequeño es más seguro pero más lento. 
+    # 1/4 del tamaño de celda es muy seguro.
+    check_resolution = cell_size_cm / 4.0 
+    
+    num_steps = int(dist / check_resolution)
+    if num_steps == 0:
+        num_steps = 1 # Asegurarse de revisar al menos una vez
+
+    for i in range(num_steps + 1):
+        # Obtener el punto intermedio (interpolación lineal)
+        t = (i * check_resolution) / dist
+        if t > 1.0: t = 1.0 # Asegurarse de no pasarse
         
-    # Comprobar obstáculo
-    if grid[idx_x][idx_y] == 1:
-        return True # Colisión (obstáculo blanco)
+        inter_x = (1.0 - t) * p1[0] + t * p2[0]
+        inter_y = (1.0 - t) * p1[1] + t * p2[1]
+
+        # Convertir ese punto intermedio a un índice de celda
+        idx_x, idx_y = get_grid_index((inter_x, inter_y), cell_size_cm)
+
+        # 1. Comprobar si está fuera de los límites
+        if not (0 <= idx_x < grid.shape[0] and 0 <= idx_y < grid.shape[1]):
+            return True # ¡Colisión! (El rayo se salió del mapa)
         
-    return False # Sin colisión
+        # 2. Comprobar si está en un obstáculo
+        if grid[idx_x][idx_y] == 1:
+            return True # ¡Colisión! (El rayo tocó un obstáculo)
+            
+    return False # Si el bucle termina, la línea entera es segura.
 
 # --- 5. FUNCIÓN DE DIBUJADO DE ANIMACIÓN ---
 
